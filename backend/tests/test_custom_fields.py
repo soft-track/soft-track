@@ -1019,13 +1019,19 @@ def test_a_value_left_over_from_a_wider_applies_to_does_not_count(client, team):
     """A field narrowed to `bug` after a task already had a value keeps that
     value readable on the task (`applies_to` never touches history), but it
     is not counted here: usage is how much a field is used on the tickets it
-    is a field on *now*."""
+    is a field on *now*.
+
+    A second field that still applies to tasks is the point of this test: it
+    is what keeps the task's id in the team-wide pool `get_usage` fetches
+    values from in one query, so `severity`'s own count has to filter that
+    pool back down to its own applicable tickets rather than trust it."""
     team_id = team["team_id"] if "team_id" in team else team["team"]["id"]
-    field = add_field(client, team, team_id, name="Severity", kind="text")
+    severity = add_field(client, team, team_id, name="Severity", kind="text")
+    add_field(client, team, team_id, name="Points", kind="number", applies_to=["task"])
     task = file_ticket(
         client, team, team_id, type="task", custom_fields={"severity": "sev-1"}
     )
-    change_field(client, team, field["id"], applies_to=["bug"])
+    change_field(client, team, severity["id"], applies_to=["bug"])
 
     usage = usage_of(client, team, team_id)["severity"]
     assert (usage["applicable"], usage["filled"]) == (0, 0)
