@@ -112,3 +112,40 @@ class CustomFieldRef(BaseModel):
     key: str
     name: str
     kind: CustomFieldKind
+
+
+class CustomFieldUsageBucket(BaseModel):
+    """One row of a field's breakdown (#334): an option, a person, or ticked
+    against not.
+
+    `value` is what a filter on this bucket would match -- an option id, a
+    user id, `"true"`/`"false"` for a checkbox -- or null for the bucket of
+    tickets left unset. `label` is real content -- an option's name, a
+    person's -- and null for a bucket this is not: the client's own strings
+    say "Ticked" and "Nobody", the same way it already names every other kind
+    and option; a label coined here would be the one piece of this page not
+    in the translation catalog.
+    """
+
+    label: Optional[str] = None
+    value: Optional[str] = None
+    count: int
+
+
+class CustomFieldUsageRead(BaseModel):
+    """How much one field is used (#334): counted over the team's open
+    tickets of the types the field applies to, so a field nobody fills in
+    shows as the field it is, not as noise."""
+
+    field_id: int
+    key: str
+    name: str
+    kind: CustomFieldKind
+    #: Open tickets of the types this field applies to.
+    applicable: int
+    #: Of those, how many have a value.
+    filled: int
+    #: Empty for `text`, `number`, `date` and `url`, which have nothing to
+    #: break down besides the count already above.
+    breakdown: list[CustomFieldUsageBucket] = []
+    last_changed: Optional[datetime] = None

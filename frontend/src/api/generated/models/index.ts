@@ -86,6 +86,8 @@ export * from './customFieldOrder';
 export * from './customFieldRead';
 export * from './customFieldRef';
 export * from './customFieldUpdate';
+export * from './customFieldUsageBucket';
+export * from './customFieldUsageRead';
 export * from './dateWindow';
 export * from './defaultViewUpdate';
 export * from './deleteLabelLabelsLabelIdDeleteParams';

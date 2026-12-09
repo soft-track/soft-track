@@ -9,6 +9,7 @@ from lib_softtrack.models.custom_fields import (
     CustomFieldOrder,
     CustomFieldRead,
     CustomFieldUpdate,
+    CustomFieldUsageRead,
 )
 from lib_softtrack.tables import User
 from web import get_session
@@ -28,6 +29,22 @@ def list_custom_fields(
     `custom_fields` are and how to show their values.
     """
     return custom_fields_service.list_fields(session, current_user, team_id)
+
+
+@router.get(
+    "/teams/{team_id}/custom-fields/usage", response_model=list[CustomFieldUsageRead]
+)
+def get_custom_field_usage(
+    team_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """How much each field is used (#334): on how many of the team's open
+    tickets, broken down by option, by person, or ticked against not, and
+    when it last changed. Counts only, and any member may read them -- the
+    same members who can already read the fields themselves.
+    """
+    return custom_fields_service.get_usage(session, current_user, team_id)
 
 
 @router.post(

@@ -1,6 +1,7 @@
 import { TicketPriority, StatusCategory } from '@/api/generated/models'
 import type { TicketType, TicketUpdateEstimate, StatusRead } from '@/api/generated/models'
 import { i18n } from '@/i18n'
+import { formatList } from '@/i18n/format'
 import type { IconName } from '@/ui/Icon'
 
 /**
@@ -69,7 +70,7 @@ export const PRIORITY_ORDER: TicketPriority[] = [
  */
 export const TYPE_META: Record<
   TicketType,
-  { readonly label: string; icon: IconName; color: string }
+  { readonly label: string; readonly plural: string; icon: IconName; color: string }
 > = {
   bug: type('bug', 'bug', 'var(--color-status-cancelled)'),
   task: type('task', 'task', 'var(--color-brand-500)'),
@@ -83,10 +84,23 @@ function type(key: TicketType, icon: IconName, color: string) {
     get label() {
       return i18n.t(`tickets:meta.type.${key}`)
     },
+    get plural() {
+      return i18n.t(`tickets:meta.typePlural.${key}`)
+    },
   }
 }
 
 export const TYPE_ORDER: TicketType[] = ['task', 'bug', 'story']
+
+/** The noun a field's own `applies_to` reads with (#334): "bugs", "bugs and
+ * stories", or every type's own "tickets" (or singular "ticket", "bug") for
+ * a field with none -- `plural` picks which, for "on 91% of open bugs"
+ * against "on every open bug". */
+export function fieldTypeNoun(types: TicketType[], plural: boolean): string {
+  const catalog = plural ? 'typePlural' : 'typeSingular'
+  if (types.length === 0) return i18n.t(`tickets:meta.${catalog}.all`)
+  return formatList(types.map((type) => i18n.t(`tickets:meta.${catalog}.${type}`)))
+}
 
 export const PRIORITY_META: Record<TicketPriority, { readonly label: string; color: string }> = {
   urgent: priority('urgent', 'var(--color-priority-urgent)'),

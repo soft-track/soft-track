@@ -29,6 +29,7 @@ import type {
   CustomFieldOrder,
   CustomFieldRead,
   CustomFieldUpdate,
+  CustomFieldUsageRead,
   HTTPValidationError
 } from '../../models';
 
@@ -218,6 +219,102 @@ export const useCreateCustomFieldTeamsTeamIdCustomFieldsPost = <TError = HTTPVal
       return useMutation(getCreateCustomFieldTeamsTeamIdCustomFieldsPostMutationOptions(options), queryClient);
     }
     /**
+ * How much each field is used (#334): on how many of the team's open
+ * tickets, broken down by option, by person, or ticked against not, and
+ * when it last changed. Counts only, and any member may read them -- the
+ * same members who can already read the fields themselves.
+ * @summary Get Custom Field Usage
+ */
+export const getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet = (
+    teamId: number,
+ signal?: AbortSignal
+) => {
+
+
+      return apiClient<CustomFieldUsageRead[]>(
+      {url: `/teams/${teamId}/custom-fields/usage`, method: 'GET', signal
+    },
+      );
+    }
+
+
+
+
+export const getGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGetQueryKey = (teamId: number,) => {
+    return [
+    `/teams/${teamId}/custom-fields/usage`
+    ] as const;
+    }
+
+
+export const getGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGetQueryOptions = <TData = Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError = HTTPValidationError>(teamId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGetQueryKey(teamId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>> = ({ signal }) => getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet(teamId, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: teamId !== null && teamId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGetQueryResult = NonNullable<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>>
+export type GetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGetQueryError = HTTPValidationError
+
+
+export function useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet<TData = Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError = HTTPValidationError>(
+ teamId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>,
+          TError,
+          Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet<TData = Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError = HTTPValidationError>(
+ teamId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>,
+          TError,
+          Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet<TData = Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError = HTTPValidationError>(
+ teamId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Custom Field Usage
+ */
+
+export function useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet<TData = Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError = HTTPValidationError>(
+ teamId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGetQueryOptions(teamId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
  * Set the order tickets show the fields in. Takes every field that is
  * not archived, at once.
  * @summary Reorder Custom Fields

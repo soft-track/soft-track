@@ -42,6 +42,14 @@ def fields_of(client, actor, team_id):
     return response.json()
 
 
+def usage_of(client, actor, team_id):
+    response = client.get(
+        f"/teams/{team_id}/custom-fields/usage", headers=actor["headers"]
+    )
+    assert response.status_code == 200, response.text
+    return {row["key"]: row for row in response.json()}
+
+
 def change_field(client, actor, field_id, expect=200, **body):
     response = client.patch(
         f"/custom-fields/{field_id}", json=body, headers=actor["headers"]
@@ -923,3 +931,117 @@ def test_a_field_is_archived_before_it_is_deleted_and_takes_its_history(
     assert set(read["custom_fields"]) == {"qa_assignee"}
     # Priya still watches; the watch was about the ticket, not the field.
     assert session.exec(select(TicketWatch)).all()
+
+
+# --- how much each field is used (#334) -----------------------------------
+
+
+def test_how_much_each_field_is_used(client, team, people):
+    """Counted over open tickets only, scoped to the types a field applies
+    to, broken down by option, by person, and ticked against not -- the
+    three kinds the mockup for #334 shows."""
+    team_id = team["team_id"] if "team_id" in team else team["team"]["id"]
+    priya, daniel = people["priya"], people["daniel"]
+
+    environment = add_field(
+        client,
+        team,
+        team_id,
+        name="Environment",
+        kind="select",
+        options=[{"name": "Production"}, {"name": "Staging"}],
+        applies_to=["bug"],
+    )
+    add_field(client, team, team_id, name="QA assignee", kind="user")
+    add_field(client, team, team_id, name="Release notes written", kind="checkbox")
+    old_field = add_field(client, team, team_id, name="Old field", kind="text")
+    change_field(client, team, old_field["id"], archived=True)
+
+    bug_a = file_ticket(
+        client,
+        team,
+        team_id,
+        type="bug",
+        custom_fields={
+            "environment": "production",
+            "qa_assignee": priya["user"]["id"],
+            "release_notes_written": True,
+        },
+    )
+    file_ticket(
+        client,
+        team,
+        team_id,
+        type="bug",
+        custom_fields={"qa_assignee": daniel["user"]["id"]},
+    )
+    file_ticket(client, team, team_id, type="task")
+    done_bug = file_ticket(
+        client, team, team_id, type="bug", custom_fields={"environment": "staging"}
+    )
+    patch(client, team, done_bug["id"], status_id=team["status_ids"]["Done"])
+
+    usage = usage_of(client, team, team_id)
+
+    # The archived field names no usage at all.
+    assert set(usage) == {"environment", "qa_assignee", "release_notes_written"}
+
+    env = usage["environment"]
+    assert (env["applicable"], env["filled"]) == (2, 1)
+    assert {b["value"]: b["count"] for b in env["breakdown"]} == {
+        "production": 1,
+        "staging": 0,
+    }
+
+    qa = usage["qa_assignee"]
+    assert (qa["applicable"], qa["filled"]) == (3, 2)
+    # Named rows carry real content from the backend; the unset bucket
+    # carries none -- the client names "Nobody" from its own catalog.
+    assert {b["label"]: b["count"] for b in qa["breakdown"] if b["label"]} == {
+        "Priya Raman": 1,
+        "Daniel Okafor": 1,
+    }
+    assert [b for b in qa["breakdown"] if b["label"] is None] == [
+        {"label": None, "value": None, "count": 1}
+    ]
+
+    released = usage["release_notes_written"]
+    assert (released["applicable"], released["filled"]) == (3, 1)
+    assert [b["label"] for b in released["breakdown"]] == [None, None]
+    assert {b["value"]: b["count"] for b in released["breakdown"]} == {
+        "true": 1,
+        "false": 2,
+    }
+    assert env["last_changed"] is not None
+
+
+def test_a_value_left_over_from_a_wider_applies_to_does_not_count(client, team):
+    """A field narrowed to `bug` after a task already had a value keeps that
+    value readable on the task (`applies_to` never touches history), but it
+    is not counted here: usage is how much a field is used on the tickets it
+    is a field on *now*."""
+    team_id = team["team_id"] if "team_id" in team else team["team"]["id"]
+    field = add_field(client, team, team_id, name="Severity", kind="text")
+    task = file_ticket(
+        client, team, team_id, type="task", custom_fields={"severity": "sev-1"}
+    )
+    change_field(client, team, field["id"], applies_to=["bug"])
+
+    usage = usage_of(client, team, team_id)["severity"]
+    assert (usage["applicable"], usage["filled"]) == (0, 0)
+
+    # The ticket itself still reads the value back -- only the count does not.
+    read = client.get(f"/tickets/{task['id']}", headers=team["headers"]).json()
+    assert read["custom_fields"]["severity"] == "sev-1"
+
+
+def test_usage_is_readable_by_any_member_not_just_an_admin(client, team, auth):
+    team_id = team["team_id"] if "team_id" in team else team["team"]["id"]
+    member = auth(email="member@softtrack.dev")
+    join(client, team, member)
+    add_field(client, team, team_id, name="Reviewer", kind="user")
+
+    response = client.get(
+        f"/teams/{team_id}/custom-fields/usage", headers=member["headers"]
+    )
+    assert response.status_code == 200, response.text

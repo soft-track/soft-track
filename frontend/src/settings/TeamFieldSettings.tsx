@@ -25,6 +25,7 @@ import {
   getListCustomFieldsTeamsTeamIdCustomFieldsGetQueryKey,
   useCreateCustomFieldTeamsTeamIdCustomFieldsPost,
   useDeleteCustomFieldCustomFieldsFieldIdDelete,
+  useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet,
   useListCustomFieldsTeamsTeamIdCustomFieldsGet,
   useReorderCustomFieldsTeamsTeamIdCustomFieldsOrderPut,
   useUpdateCustomFieldCustomFieldsFieldIdPatch,
@@ -35,14 +36,16 @@ import type {
   CustomFieldOptionWrite,
   CustomFieldRead,
   CustomFieldUpdate,
+  CustomFieldUsageBucket,
+  CustomFieldUsageRead,
   TeamRead,
   TicketType,
 } from '@/api/generated/models'
 import { useAuth } from '@/auth/useAuth'
 import { useTranslation } from '@/i18n'
-import { formatDate, formatList } from '@/i18n/format'
+import { formatDate, formatList, formatRelative } from '@/i18n/format'
 import { KEY_PATTERN, KIND_META, KIND_ORDER, keyFromName } from '@/tickets/customFields'
-import { TYPE_META, TYPE_ORDER } from '@/tickets/ticketMeta'
+import { TYPE_META, TYPE_ORDER, fieldTypeNoun } from '@/tickets/ticketMeta'
 import { useTeamByKey } from '@/team/useTeams'
 import { Icon } from '@/ui/Icon'
 import { Loading } from '@/ui/Loading'
@@ -92,6 +95,7 @@ function FieldList({ team, isAdmin }: { team: TeamRead; isAdmin: boolean }) {
   const { t } = useTranslation(['settings', 'common'])
   const queryClient = useQueryClient()
   const query = useListCustomFieldsTeamsTeamIdCustomFieldsGet(team.id)
+  const usage = useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet(team.id)
   const create = useCreateCustomFieldTeamsTeamIdCustomFieldsPost()
   const update = useUpdateCustomFieldCustomFieldsFieldIdPatch()
   const reorder = useReorderCustomFieldsTeamsTeamIdCustomFieldsOrderPut()
@@ -102,6 +106,16 @@ function FieldList({ team, isAdmin }: { team: TeamRead; isAdmin: boolean }) {
   const [adding, setAdding] = useState<CustomFieldKind | null>(null)
   const [editing, setEditing] = useState<number | null>(null)
   const [deleting, setDeleting] = useState<CustomFieldRead | null>(null)
+  // Which fields' usage breakdown is open (#334). More than one at a time.
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
+  const toggleExpanded = (fieldId: number) =>
+    setExpanded((old) => {
+      const next = new Set(old)
+      if (next.has(fieldId)) next.delete(fieldId)
+      else next.add(fieldId)
+      return next
+    })
+  const usageByField = new Map(usage.data?.map((row) => [row.field_id, row]))
 
   const queryKey = getListCustomFieldsTeamsTeamIdCustomFieldsGetQueryKey(team.id)
   const fields = query.data ?? []
@@ -248,6 +262,9 @@ function FieldList({ team, isAdmin }: { team: TeamRead; isAdmin: boolean }) {
                   key={field.id}
                   field={field}
                   isAdmin={isAdmin}
+                  usage={usageByField.get(field.id)}
+                  expanded={expanded.has(field.id)}
+                  onToggleExpand={() => toggleExpanded(field.id)}
                   onEdit={() => {
                     setAdding(null)
                     setEditing(field.id)
@@ -330,6 +347,9 @@ function FieldList({ team, isAdmin }: { team: TeamRead; isAdmin: boolean }) {
 function FieldRow({
   field,
   isAdmin,
+  usage,
+  expanded,
+  onToggleExpand,
   onEdit,
   onRequired,
   onAppliesTo,
@@ -337,6 +357,9 @@ function FieldRow({
 }: {
   field: CustomFieldRead
   isAdmin: boolean
+  usage?: CustomFieldUsageRead
+  expanded: boolean
+  onToggleExpand: () => void
   onEdit: () => void
   onRequired: (required: boolean) => void
   onAppliesTo: (types: TicketType[]) => void
@@ -414,7 +437,143 @@ function FieldRow({
           </button>
         )}
       </span>
+
+      {usage && (
+        <FieldUsage
+          field={field}
+          usage={usage}
+          expanded={expanded}
+          onToggleExpand={onToggleExpand}
+        />
+      )}
     </li>
+  )
+}
+
+/**
+ * How much a field is used (#334): a use line every member sees, and the
+ * breakdown behind "Show" -- by option, by person, or ticked against not.
+ */
+function FieldUsage({
+  field,
+  usage,
+  expanded,
+  onToggleExpand,
+}: {
+  field: CustomFieldRead
+  usage: CustomFieldUsageRead
+  expanded: boolean
+  onToggleExpand: () => void
+}) {
+  const { t } = useTranslation('settings')
+
+  if (usage.applicable === 0) {
+    return (
+      <p className="basis-full text-xs text-neutral-400">
+        {t('fields.usage.noneApplicable', { type: fieldTypeNoun(field.applies_to, true) })}
+      </p>
+    )
+  }
+
+  const percent = Math.round((usage.filled / usage.applicable) * 100)
+  const hasBreakdown = (usage.breakdown ?? []).length > 0
+
+  return (
+    <div className="basis-full">
+      <div className="flex items-center gap-2 text-xs text-neutral-500">
+        <span
+          className="h-1 w-24 shrink-0 overflow-hidden rounded-full bg-neutral-900/8"
+          aria-hidden="true"
+        >
+          <span
+            className="block h-full rounded-full bg-brand-500"
+            style={{ width: `${percent}%` }}
+          />
+        </span>
+        <span>
+          {percent === 100
+            ? t('fields.usage.everyTicket', { type: fieldTypeNoun(field.applies_to, false) })
+            : t('fields.usage.onPercent', {
+                percent,
+                type: fieldTypeNoun(field.applies_to, true),
+              })}
+        </span>
+        {hasBreakdown && (
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            aria-expanded={expanded}
+            className="font-medium text-brand-600 hover:underline"
+          >
+            <span aria-hidden="true">
+              {expanded ? t('fields.usage.hide') : t('fields.usage.show')}
+            </span>
+            <span className="sr-only">
+              {expanded
+                ? t('fields.usage.hideBreakdown', { name: field.name })
+                : t('fields.usage.showBreakdown', { name: field.name })}
+            </span>
+          </button>
+        )}
+      </div>
+      {expanded && hasBreakdown && <UsageBreakdown field={field} usage={usage} />}
+    </div>
+  )
+}
+
+function UsageBreakdown({
+  field,
+  usage,
+}: {
+  field: CustomFieldRead
+  usage: CustomFieldUsageRead
+}) {
+  const { t } = useTranslation('settings')
+  const breakdown = usage.breakdown ?? []
+  const max = Math.max(1, ...breakdown.map((bucket) => bucket.count))
+
+  const bucketLabel = (bucket: CustomFieldUsageBucket) => {
+    if (bucket.label) return bucket.label
+    if (field.kind === 'checkbox') {
+      return bucket.value === 'true' ? t('fields.usage.ticked') : t('fields.usage.notTicked')
+    }
+    return t('fields.usage.nobody')
+  }
+
+  return (
+    <div className="well mt-2 space-y-1.5 rounded-control px-3 py-2.5">
+      {breakdown.map((bucket, index) => (
+        <div
+          key={bucket.value ?? `unset-${index}`}
+          className="flex items-center gap-2 text-xs"
+        >
+          <span className="w-28 shrink-0 truncate text-neutral-600">{bucketLabel(bucket)}</span>
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-900/8">
+            <span
+              className="block h-full rounded-full bg-brand-500"
+              style={{ width: `${(bucket.count / max) * 100}%` }}
+            />
+          </span>
+          <span className="w-6 shrink-0 text-right tabular-nums text-neutral-500">
+            {bucket.count}
+          </span>
+        </div>
+      ))}
+      <p className="mt-1 text-[11px] text-neutral-400">
+        {t('fields.usage.ofTotal', {
+          count: usage.applicable,
+          type: fieldTypeNoun(field.applies_to, true),
+        })}
+        {usage.last_changed && (
+          <>
+            {' · '}
+            {t('fields.usage.lastChanged', {
+              when: formatRelative(parseServerDate(usage.last_changed)),
+            })}
+          </>
+        )}
+      </p>
+    </div>
   )
 }
 
