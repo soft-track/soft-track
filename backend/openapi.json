@@ -9609,6 +9609,58 @@
         }
       }
     },
+    "/teams/{team_id}/custom-fields/usage": {
+      "get": {
+        "tags": [
+          "custom-fields"
+        ],
+        "summary": "Get Custom Field Usage",
+        "description": "How much each field is used (#334): on how many of the team's open\ntickets, broken down by option, by person, or ticked against not, and\nwhen it last changed. Counts only, and any member may read them -- the\nsame members who can already read the fields themselves.",
+        "operationId": "get_custom_field_usage_teams__team_id__custom_fields_usage_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Team Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomFieldUsageRead"
+                  },
+                  "title": "Response Get Custom Field Usage Teams  Team Id  Custom Fields Usage Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/teams/{team_id}/custom-fields/order": {
       "put": {
         "tags": [
@@ -17832,6 +17884,100 @@
         "type": "object",
         "title": "CustomFieldUpdate",
         "description": "What an admin may change. Not the key and not the kind: both are what\nthe values already written mean."
+      },
+      "CustomFieldUsageBucket": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "title": "CustomFieldUsageBucket",
+        "description": "One row of a field's breakdown (#334): an option, a person, or ticked\nagainst not.\n\n`value` is what a filter on this bucket would match -- an option id, a\nuser id, `\"true\"`/`\"false\"` for a checkbox -- or null for the bucket of\ntickets left unset. `label` is real content -- an option's name, a\nperson's -- and null for a bucket this is not: the client's own strings\nsay \"Ticked\" and \"Nobody\", the same way it already names every other kind\nand option; a label coined here would be the one piece of this page not\nin the translation catalog."
+      },
+      "CustomFieldUsageRead": {
+        "properties": {
+          "field_id": {
+            "type": "integer",
+            "title": "Field Id"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CustomFieldKind"
+          },
+          "applicable": {
+            "type": "integer",
+            "title": "Applicable"
+          },
+          "filled": {
+            "type": "integer",
+            "title": "Filled"
+          },
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/CustomFieldUsageBucket"
+            },
+            "type": "array",
+            "title": "Breakdown",
+            "default": []
+          },
+          "last_changed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field_id",
+          "key",
+          "name",
+          "kind",
+          "applicable",
+          "filled"
+        ],
+        "title": "CustomFieldUsageRead",
+        "description": "How much one field is used (#334): counted over the team's open\ntickets of the types the field applies to, so a field nobody fills in\nshows as the field it is, not as noise."
       },
       "DateWindow": {
         "type": "string",

@@ -20,16 +20,18 @@ How each kind is stored, in `CustomFieldValue.value`:
 - `checkbox`: `true`. Unticking clears it, so a required checkbox is one that
   has to be ticked -- "release notes written".
 
-Filtering by a field is not here yet. It is the second phase, and `jsonb`
-on Postgres is what it will query.
+Filtering a team's board by a field's value is not here yet -- that is
+`jsonb` work on Postgres, for whenever #327 lands. Usage (#334) does not need
+it: it counts over the whole team at once, in Python, off one query of the
+values that already exist.
 """
 
 import json
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field as dataclass_field
-from datetime import date
+from datetime import date, datetime
 from typing import Iterable, Optional
 from urllib.parse import urlparse
 
@@ -43,14 +45,18 @@ from lib_softtrack.models.custom_fields import (
     CustomFieldRead,
     CustomFieldRef,
     CustomFieldUpdate,
+    CustomFieldUsageBucket,
+    CustomFieldUsageRead,
     CustomFieldValueRead,
 )
+from lib_softtrack.statuses import in_category
 from lib_softtrack.tables import (
     OPTION_KINDS,
     CustomField,
     CustomFieldKind,
     CustomFieldValue,
     Notification,
+    StatusCategory,
     Team,
     Ticket,
     TicketEvent,
@@ -125,6 +131,144 @@ def list_fields(
     get_team_or_404(team_id, session)
     require_team_member(team_id, current_user, session)
     return [_read(field) for field in team_fields(session, team_id)]
+
+
+#: Statuses a ticket has left: the field nobody fills in is the one that
+#: should look unused on a ticket still being worked, not stay buried behind
+#: whatever got marked done or cancelled last sprint.
+_RESOLVED = (StatusCategory.done, StatusCategory.cancelled)
+
+
+def get_usage(
+    session: Session, current_user: User, team_id: int
+) -> list[CustomFieldUsageRead]:
+    """How much each of the team's own fields is used (#334).
+
+    Any member may read it, like the fields themselves: it names no ticket,
+    only counts. One query for every field's open tickets, one for the
+    values already on them, and at most one more for the names of whichever
+    users a `user` field names -- never one pass per field.
+    """
+    get_team_or_404(team_id, session)
+    require_team_member(team_id, current_user, session)
+
+    fields = [f for f in team_fields(session, team_id) if f.archived_at is None]
+    if not fields:
+        return []
+
+    tickets = session.exec(
+        select(Ticket.id, Ticket.type).where(
+            Ticket.team_id == team_id, ~in_category(*_RESOLVED)
+        )
+    ).all()
+    applicable_ids: dict[int, set[int]] = {
+        field.id: {tid for tid, ttype in tickets if applies(field, ttype)}
+        for field in fields
+    }
+    every_applicable_id = {tid for ids in applicable_ids.values() for tid in ids}
+
+    rows: list[CustomFieldValue] = (
+        list(
+            session.exec(
+                select(CustomFieldValue).where(
+                    CustomFieldValue.field_id.in_([f.id for f in fields]),
+                    CustomFieldValue.ticket_id.in_(every_applicable_id),
+                )
+            ).all()
+        )
+        if every_applicable_id
+        else []
+    )
+    by_field: dict[int, list[CustomFieldValue]] = defaultdict(list)
+    for row in rows:
+        by_field[row.field_id].append(row)
+
+    field_by_id = {field.id: field for field in fields}
+    user_ids = {
+        row.value
+        for row in rows
+        if field_by_id[row.field_id].kind == CustomFieldKind.user
+    }
+    people = (
+        {
+            user.id: user
+            for user in session.exec(select(User).where(User.id.in_(user_ids))).all()
+        }
+        if user_ids
+        else {}
+    )
+
+    return [
+        _usage(field, applicable_ids[field.id], by_field.get(field.id, []), people)
+        for field in fields
+    ]
+
+
+def _usage(
+    field: CustomField,
+    applicable: set[int],
+    rows: list[CustomFieldValue],
+    people: dict[int, User],
+) -> CustomFieldUsageRead:
+    #: `rows` is this field's values on every ticket any field reached --
+    #: `get_usage` pooled that lookup into one query. A value a ticket still
+    #: carries from before `applies_to` was narrowed past it is a real row
+    #: and not nothing, but it is not *this* count's -- a field shows how
+    #: much it is used on the tickets it is a field on now.
+    values = [row for row in rows if row.ticket_id in applicable]
+    filled = len(values)
+    last_changed = max((v.updated_at for v in values), default=None)
+    unset = len(applicable) - filled
+
+    breakdown: list[CustomFieldUsageBucket] = []
+    if field.kind in OPTION_KINDS:
+        counts: Counter = Counter()
+        for value in values:
+            for item in value.value if isinstance(value.value, list) else [value.value]:
+                counts[item] += 1
+        breakdown = [
+            CustomFieldUsageBucket(
+                label=option["name"], value=option["id"], count=counts.get(option["id"], 0)
+            )
+            for option in field.options
+        ]
+    elif field.kind == CustomFieldKind.user:
+        counts: Counter = Counter()
+        #: A value naming someone no longer on the team reads the same as no
+        #: value, the way a ticket's own `assignee` does (`read_values`):
+        #: there is no name left to put on the row.
+        gone = 0
+        for value in values:
+            if value.value in people:
+                counts[value.value] += 1
+            else:
+                gone += 1
+        breakdown = [
+            CustomFieldUsageBucket(
+                label=people[user_id].full_name, value=str(user_id), count=count
+            )
+            for user_id, count in counts.most_common()
+        ]
+        if unset + gone:
+            breakdown.append(
+                CustomFieldUsageBucket(value=None, count=unset + gone)
+            )
+    elif field.kind == CustomFieldKind.checkbox:
+        breakdown = [
+            CustomFieldUsageBucket(value="true", count=filled),
+            CustomFieldUsageBucket(value="false", count=unset),
+        ]
+
+    return CustomFieldUsageRead(
+        field_id=field.id,
+        key=field.key,
+        name=field.name,
+        kind=field.kind,
+        applicable=len(applicable),
+        filled=filled,
+        breakdown=breakdown,
+        last_changed=last_changed,
+    )
 
 
 def _field_or_404(session: Session, field_id: int) -> CustomField:

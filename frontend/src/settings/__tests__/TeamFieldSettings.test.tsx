@@ -18,6 +18,7 @@ const TEAM = { id: 7, name: 'Engineering', key: 'ENG', created_at: '2026-01-01T0
 const mocks = vi.hoisted(() => ({
   role: 'admin' as string,
   fields: [] as unknown[],
+  usage: [] as unknown[],
   create: { mutateAsync: vi.fn() },
   update: { mutateAsync: vi.fn() },
   reorder: { mutateAsync: vi.fn() },
@@ -41,6 +42,7 @@ vi.mock('@/api/generated/endpoints/teams/teams', async (importOriginal) => ({
 vi.mock('@/api/generated/endpoints/custom-fields/custom-fields', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/generated/endpoints/custom-fields/custom-fields')>()),
   useListCustomFieldsTeamsTeamIdCustomFieldsGet: () => ({ data: mocks.fields, isLoading: false }),
+  useGetCustomFieldUsageTeamsTeamIdCustomFieldsUsageGet: () => ({ data: mocks.usage }),
   useCreateCustomFieldTeamsTeamIdCustomFieldsPost: () => mocks.create,
   useUpdateCustomFieldCustomFieldsFieldIdPatch: () => mocks.update,
   useReorderCustomFieldsTeamsTeamIdCustomFieldsOrderPut: () => mocks.reorder,
@@ -95,6 +97,7 @@ function renderPage() {
 beforeEach(() => {
   mocks.role = 'admin'
   mocks.fields = []
+  mocks.usage = []
   for (const m of [mocks.create, mocks.update, mocks.reorder, mocks.remove]) {
     m.mutateAsync.mockReset().mockResolvedValue(undefined)
   }
@@ -259,5 +262,56 @@ describe('TeamFieldSettings', () => {
   it('says so when the team has none yet', () => {
     renderPage()
     expect(screen.getByText(/No fields yet/)).toBeTruthy()
+  })
+
+  it('shows how much a field is used, and its breakdown behind "Show" (#334)', async () => {
+    mocks.fields = [ENVIRONMENT]
+    mocks.usage = [
+      {
+        field_id: ENVIRONMENT.id,
+        key: ENVIRONMENT.key,
+        name: ENVIRONMENT.name,
+        kind: ENVIRONMENT.kind,
+        applicable: 24,
+        filled: 16,
+        breakdown: [
+          { label: 'production', value: 'production', count: 9 },
+          { label: 'staging', value: 'staging', count: 5 },
+          { label: 'dev', value: 'dev', count: 0 },
+        ],
+        last_changed: '2026-01-01T00:00:00Z',
+      },
+    ]
+    const user = renderPage()
+    const row = screen.getByRole('listitem')
+    expect(within(row).getByText('on 67% of open bugs')).toBeTruthy()
+
+    expect(within(row).queryByText('production')).toBeNull()
+    await user.click(within(row).getByRole('button', { name: 'Show how Environment is used' }))
+    expect(within(row).getByText('production')).toBeTruthy()
+    expect(within(row).getByText('9')).toBeTruthy()
+    expect(within(row).getByText(/Of 24 open bugs/)).toBeTruthy()
+
+    await user.click(within(row).getByRole('button', { name: 'Hide how Environment is used' }))
+    expect(within(row).queryByText('production')).toBeNull()
+  })
+
+  it('says every open ticket has a value, with nothing left to break down', () => {
+    mocks.fields = [QA]
+    mocks.usage = [
+      {
+        field_id: QA.id,
+        key: QA.key,
+        name: QA.name,
+        kind: QA.kind,
+        applicable: 5,
+        filled: 5,
+        breakdown: [],
+        last_changed: null,
+      },
+    ]
+    renderPage()
+    expect(screen.getByText('on every open ticket')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Show how/ })).toBeNull()
   })
 })
